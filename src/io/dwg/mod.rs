@@ -93,6 +93,7 @@ pub mod file_headers;
 pub mod filer_record;
 pub(crate) mod legacy_viewport;
 mod mesh_budget;
+pub(crate) mod object_section;
 mod parallel;
 pub mod preview;
 pub mod r12;
