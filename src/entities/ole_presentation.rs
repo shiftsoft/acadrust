@@ -42,11 +42,27 @@ impl crate::entities::Ole2Frame {
 /// Extract the picture from a raw OLE2FRAME data blob (frame header + CFB).
 /// `None` when the data does not have the saved frame layout.
 pub fn extract_presentation(data: &[u8]) -> Option<OlePresentation> {
-    let cfb = Cfb::parse(compound_file(data)?)?;
-    // Native raster first — it's the full-quality object; the
-    // presentation stream is only a preview of it.
+    compound_presentation(compound_file(data)?)
+}
+
+/// The picture of an OLE object's compound file.
+fn compound_presentation(compound: &[u8]) -> Option<OlePresentation> {
+    let cfb = Cfb::parse(compound)?;
+    // The frame's own object and its cached picture are streams of the root
+    // storage. An embedded document can hold objects of its own in
+    // sub-storages (a workbook's pictures each have an Ole10Native), so the
+    // root is searched first and any storage only when the root has no
+    // picture.
+    presentation_in(|name| cfb.root_stream(name)).or_else(|| presentation_in(|name| cfb.stream(name)))
+}
+
+/// The picture of the streams `stream` finds by name, in the order a frame's
+/// picture is looked for.
+fn presentation_in(stream: impl Fn(&str) -> Option<Vec<u8>>) -> Option<OlePresentation> {
+    // Native raster first: it is the full-quality object; the presentation
+    // stream is only a preview of it.
     for name in ["\u{1}Ole10Native", "CONTENTS", "Package"] {
-        if let Some(stream) = cfb.stream(name) {
+        if let Some(stream) = stream(name) {
             let body = native_body(name, &stream);
             if is_raster(body) {
                 return Some(OlePresentation::Raster(body.to_vec()));
@@ -55,7 +71,7 @@ pub fn extract_presentation(data: &[u8]) -> Option<OlePresentation> {
     }
     // Cached presentation streams.
     for name in ["\u{2}OlePres000", "\u{2}OlePres001", "\u{2}OlePres002"] {
-        if let Some(stream) = cfb.stream(name) {
+        if let Some(stream) = stream(name) {
             if let Some(p) = decode_olepres(&stream) {
                 return Some(p);
             }
@@ -63,7 +79,7 @@ pub fn extract_presentation(data: &[u8]) -> Option<OlePresentation> {
     }
     // Native metafile content (static metafile objects).
     for name in ["CONTENTS", "\u{1}Ole10Native"] {
-        if let Some(stream) = cfb.stream(name) {
+        if let Some(stream) = stream(name) {
             if let Some(p) = classify_metafile(native_body(name, &stream)) {
                 return Some(p);
             }
@@ -77,7 +93,9 @@ pub fn extract_presentation(data: &[u8]) -> Option<OlePresentation> {
 /// first length-prefixed ANSI string after the 28-byte stream header.
 pub fn ole_user_type(data: &[u8]) -> Option<String> {
     let cfb = Cfb::parse(compound_file(data)?)?;
-    let stream = cfb.stream("\u{1}CompObj")?;
+    let stream = cfb
+        .root_stream("\u{1}CompObj")
+        .or_else(|| cfb.stream("\u{1}CompObj"))?;
     let len = u32::from_le_bytes(stream.get(28..32)?.try_into().ok()?) as usize;
     let text = stream.get(32..32 + len)?;
     let text = text.split(|b| *b == 0).next().unwrap_or_default();
@@ -295,12 +313,20 @@ fn extract_embedded_emf(data: &[u8]) -> Option<Vec<u8>> {
 const END_OF_CHAIN: u32 = 0xFFFF_FFFE;
 const FREE_SECT: u32 = 0xFFFF_FFFF;
 
+/// A directory entry, kept at its index (stream id): the left and right
+/// siblings and the child are ids into the same list.
 struct DirEntry {
     name: String,
     kind: u8,
     start: u32,
     size: u64,
+    left: u32,
+    right: u32,
+    child: u32,
 }
+
+/// No sibling or child (NOSTREAM).
+const NO_STREAM: u32 = 0xFFFF_FFFF;
 
 struct Cfb<'a> {
     data: &'a [u8],
@@ -402,19 +428,27 @@ impl<'a> Cfb<'a> {
         let dirdata = chain(dir_start);
         let mut dir = Vec::new();
         for e in dirdata.chunks_exact(128) {
+            let u32e = |o: usize| u32::from_le_bytes(e[o..o + 4].try_into().unwrap());
             let name_len = u16::from_le_bytes(e[64..66].try_into().unwrap()) as usize;
-            if name_len < 2 || name_len > 64 {
-                continue;
-            }
-            let units: Vec<u16> = e[..name_len - 2]
-                .chunks_exact(2)
-                .map(|c| u16::from_le_bytes(c.try_into().unwrap()))
-                .collect();
+            // An entry with no valid name keeps its place, so the sibling
+            // and child ids still point at the right entries.
+            let valid = (2..=64).contains(&name_len);
+            let units: Vec<u16> = if valid {
+                e[..name_len - 2]
+                    .chunks_exact(2)
+                    .map(|c| u16::from_le_bytes(c.try_into().unwrap()))
+                    .collect()
+            } else {
+                Vec::new()
+            };
             dir.push(DirEntry {
                 name: String::from_utf16_lossy(&units),
-                kind: e[66],
-                start: u32::from_le_bytes(e[116..120].try_into().unwrap()),
-                size: u32::from_le_bytes(e[120..124].try_into().unwrap()) as u64,
+                kind: if valid { e[66] } else { 0 },
+                start: u32e(116),
+                size: u32e(120) as u64,
+                left: u32e(68),
+                right: u32e(72),
+                child: u32e(76),
             });
         }
 
@@ -444,8 +478,45 @@ impl<'a> Cfb<'a> {
         })
     }
 
+    /// The ids of the root storage's own entries: the tree of siblings
+    /// under the root entry's child.
+    fn root_entries(&self) -> Vec<usize> {
+        let mut out = Vec::new();
+        let Some(root) = self.dir.iter().find(|e| e.kind == 5) else {
+            return out;
+        };
+        let mut seen = vec![false; self.dir.len()];
+        let mut pending = vec![root.child];
+        while let Some(id) = pending.pop() {
+            let i = id as usize;
+            if id == NO_STREAM || i >= self.dir.len() || seen[i] {
+                continue;
+            }
+            seen[i] = true;
+            out.push(i);
+            let e = &self.dir[i];
+            pending.push(e.right);
+            pending.push(e.left);
+        }
+        out
+    }
+
+    /// The stream `name` among the root storage's own entries.
+    fn root_stream(&self, name: &str) -> Option<Vec<u8>> {
+        let i = self
+            .root_entries()
+            .into_iter()
+            .find(|&i| self.dir[i].kind == 2 && self.dir[i].name == name)?;
+        self.read_entry(&self.dir[i])
+    }
+
+    /// The first stream `name` in any storage, in directory order.
     fn stream(&self, name: &str) -> Option<Vec<u8>> {
         let e = self.dir.iter().find(|e| e.kind == 2 && e.name == name)?;
+        self.read_entry(e)
+    }
+
+    fn read_entry(&self, e: &DirEntry) -> Option<Vec<u8>> {
         let size = e.size as usize;
         // The declared size is only a hint: never reserve more than the
         // blob holds.
@@ -501,6 +572,92 @@ fn chain_ids(start: u32, table: &[u32]) -> Vec<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::compound_file::{
+        BinaryRecord, CompoundEntry, CompoundFile, CompoundStorage, CompoundStream,
+        CompoundStreamContent,
+    };
+
+    fn stream(name: &str, data: &[u8]) -> CompoundEntry {
+        CompoundEntry::Stream(CompoundStream {
+            name: name.to_string(),
+            class_id: [0; 16],
+            state_bits: 0,
+            creation_time: 0,
+            modified_time: 0,
+            content: CompoundStreamContent::Binary(BinaryRecord::split(data, 4096)),
+        })
+    }
+
+    /// An Ole10Native stream holding a BMP file whose pixel bytes are `fill`.
+    fn native_bmp(fill: u8) -> Vec<u8> {
+        let mut bmp = b"BM".to_vec();
+        bmp.extend_from_slice(&[fill; 30]);
+        let mut native = (bmp.len() as u32).to_le_bytes().to_vec();
+        native.extend_from_slice(&bmp);
+        native
+    }
+
+    /// A cached presentation stream (MS-OLEDS) holding a CF_DIB body.
+    fn olepres_dib(body: &[u8]) -> Vec<u8> {
+        let mut d = Vec::new();
+        d.extend_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
+        d.extend_from_slice(&8u32.to_le_bytes()); // CF_DIB
+        d.extend_from_slice(&4u32.to_le_bytes()); // no target device
+        d.extend_from_slice(&[0; 24]);
+        d.extend_from_slice(&(body.len() as u32).to_le_bytes());
+        d.extend_from_slice(body);
+        d
+    }
+
+    /// A compound file whose sub-storage `inner` comes before the root's own
+    /// streams `root`, as an embedded document keeps its objects.
+    fn compound(inner: Vec<CompoundEntry>, root: Vec<CompoundEntry>) -> Vec<u8> {
+        let mut storage = CompoundStorage::root();
+        storage.name = "ObjectPool".to_string();
+        storage.entries = inner;
+        let mut top = CompoundStorage::root();
+        top.entries.push(CompoundEntry::Storage(storage));
+        top.entries.extend(root);
+        CompoundFile {
+            root: top,
+            ..CompoundFile::default()
+        }
+        .encode()
+    }
+
+    #[test]
+    fn the_root_picture_wins_over_a_sub_storage_object() {
+        let inner = vec![stream("\u{1}Ole10Native", &native_bmp(1))];
+        let data = compound(
+            inner.clone(),
+            vec![stream("\u{1}Ole10Native", &native_bmp(2))],
+        );
+        let cfb = Cfb::parse(&data).unwrap();
+        // Any storage, in directory order, finds the sub-storage's object.
+        assert_eq!(cfb.stream("\u{1}Ole10Native").unwrap(), native_bmp(1));
+        assert_eq!(
+            compound_presentation(&data),
+            Some(OlePresentation::Raster(native_bmp(2)[4..].to_vec()))
+        );
+
+        // An embedded document: its own cached picture at the root, pictures
+        // of its objects in a sub-storage.
+        let dib = [40u8; 48];
+        let data = compound(inner, vec![stream("\u{2}OlePres000", &olepres_dib(&dib))]);
+        assert_eq!(
+            compound_presentation(&data),
+            Some(OlePresentation::Dib(dib.to_vec()))
+        );
+    }
+
+    #[test]
+    fn a_picture_only_in_a_sub_storage_is_still_found() {
+        let data = compound(vec![stream("\u{1}Ole10Native", &native_bmp(3))], Vec::new());
+        assert_eq!(
+            compound_presentation(&data),
+            Some(OlePresentation::Raster(native_bmp(3)[4..].to_vec()))
+        );
+    }
 
     /// A 512-byte-sector compound file: header + `sectors`, with the header
     /// fields given as (offset, value) pairs.
@@ -553,7 +710,8 @@ mod tests {
             &[fat, dir, [0; 128]],
         );
         let c = Cfb::parse(&d).unwrap();
-        assert_eq!(c.dir.len(), 2);
+        // Unnamed entries keep their place in `dir` (sibling ids index it).
+        assert_eq!(c.dir.iter().filter(|e| e.kind != 0).count(), 2);
         assert_eq!(c.stream("A").unwrap().len(), 1024);
     }
 
