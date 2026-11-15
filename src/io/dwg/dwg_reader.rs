@@ -358,6 +358,17 @@ pub struct DwgReadOptions {
     /// byte for byte.
     #[cfg_attr(feature = "serde", serde(default))]
     pub skip_roundtrip_data: bool,
+    /// When `true`, an OLE2FRAME is read without the copy of its compound
+    /// file as stored, which a save writes back byte for byte while the
+    /// frame's storage is unchanged (`Ole2Frame::rewrites_source_storage`).
+    /// Keeping it costs a second copy of every embedded object and a
+    /// re-encode of its storage to fingerprint it; an embedded workbook or
+    /// picture can be megabytes. The frame's storage and picture are the
+    /// same; a DWG or DXF written from the document re-encodes the storage.
+    ///
+    /// The default (`false`) keeps the copy.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub skip_ole_source_storage: bool,
     /// DXF names of non-graphical object classes whose records are left out
     /// of the read, such as `LSSTROKEPATTERNCOMPONENT`.
     ///
@@ -422,6 +433,7 @@ impl Default for DwgReadOptions {
             password: None,
             defer_solid_reference_point: false,
             skip_roundtrip_data: false,
+            skip_ole_source_storage: false,
             skip_object_classes: Vec::new(),
             skip_unreached_object_classes: Vec::new(),
         }
@@ -1838,6 +1850,7 @@ impl<R: Read + Seek> DwgReader<R> {
                         let mut builder = crate::io::dwg::dwg_document_builder::DwgDocumentBuilder::new(obj_reader);
                         builder.set_failsafe(failsafe);
                         builder.set_skip_roundtrip_data(self.options.skip_roundtrip_data);
+                        builder.set_skip_ole_source_storage(self.options.skip_ole_source_storage);
                         builder.set_skipped_object_classes(&self.options.skip_object_classes);
                         builder.set_skipped_unreached_object_classes(
                             &self.options.skip_unreached_object_classes,

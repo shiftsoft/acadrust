@@ -370,3 +370,78 @@ fn source_ole_data_is_written_back_verbatim() {
         fresh.encoded_payload()
     });
 }
+
+/// Read with `skip_ole_source_storage`, a frame keeps no copy of its stored
+/// compound file: it has the same storage, corners and picture as a frame
+/// read with the copy, and its data is the storage re-encoded. DWG and DXF.
+#[test]
+fn ole_frames_read_without_their_stored_bytes() {
+    use acadrust::{DwgReadOptions, DxfReaderConfiguration};
+    let raw = foreign_payload();
+    let mut source = Ole2Frame::new();
+    let corners = source.set_payload(&raw);
+    (source.upper_left_corner, source.lower_right_corner) = corners;
+    let mut rebuilt = source.clone();
+    rebuilt.source_storage = Default::default();
+    for version in VERSIONS {
+        let mut doc = CadDocument::with_version(version);
+        let h = doc
+            .add_entity(EntityType::Ole2Frame(Box::new(source.clone())))
+            .unwrap();
+        let dwg = DwgWriter::write_to_vec(&doc).unwrap();
+        let kept = DwgReader::from_stream(Cursor::new(dwg.clone()))
+            .read()
+            .unwrap();
+        let options = DwgReadOptions {
+            skip_ole_source_storage: true,
+            ..DwgReadOptions::default()
+        };
+        let lean = DwgReader::from_stream_with_options(Cursor::new(dwg), options)
+            .read()
+            .unwrap();
+        let mut dxf = Vec::new();
+        DxfWriter::new(&doc).write_to_writer(&mut dxf).unwrap();
+        let config = DxfReaderConfiguration {
+            skip_ole_source_storage: true,
+            ..DxfReaderConfiguration::default()
+        };
+        let lean_dxf = DxfReader::from_reader(Cursor::new(dxf))
+            .unwrap()
+            .with_configuration(config)
+            .read()
+            .unwrap();
+        let frame = |doc: &CadDocument| match doc.get_entity(h) {
+            Some(EntityType::Ole2Frame(o)) => o.as_ref().clone(),
+            _ => panic!("{version:?}: OLE2FRAME missing"),
+        };
+        let (kept, lean, lean_dxf) = (frame(&kept), frame(&lean), frame(&lean_dxf));
+        assert_eq!(kept.encoded_payload(), raw, "{version:?}: kept as stored");
+        for (read, from) in [(&lean, "DWG"), (&lean_dxf, "DXF")] {
+            assert_eq!(read.storage, kept.storage, "{version:?} {from}");
+            assert_eq!(read.envelope, kept.envelope, "{version:?} {from}");
+            assert_eq!(
+                read.presentation(),
+                kept.presentation(),
+                "{version:?} {from}"
+            );
+            assert_eq!(
+                format!("{:?}", read.source_storage),
+                "OleSourceStorage(None)",
+                "{version:?} {from}"
+            );
+            assert_eq!(
+                read.encoded_payload(),
+                rebuilt.encoded_payload(),
+                "{version:?} {from}: re-encoded"
+            );
+        }
+        assert_eq!(
+            lean.upper_left_corner, kept.upper_left_corner,
+            "{version:?}"
+        );
+        assert_eq!(
+            lean.lower_right_corner, kept.lower_right_corner,
+            "{version:?}"
+        );
+    }
+}

@@ -188,9 +188,7 @@ impl Ole2Frame {
         let (storage, envelope, upper_left, lower_right) = Self::decode_payload(data);
         self.storage = storage;
         self.envelope = envelope;
-        if let Some(kind) = self.header_item_type() {
-            self.ole_object_type = kind;
-        }
+        self.take_header_item_type();
         self.source_storage = OleSourceStorage::default();
         // The envelope's length does not depend on its field values.
         if let Some(raw) = data.get(self.encoded_envelope(0).len()..) {
@@ -204,6 +202,18 @@ impl Ole2Frame {
             self.source_storage =
                 OleSourceStorage(Some((digest, std::sync::Arc::new(raw.to_vec()), size)));
         }
+        (upper_left, lower_right)
+    }
+
+    /// Set the decoded payload of `data` as [`Self::set_payload`] does,
+    /// without remembering its compound-file bytes: a writer re-encodes the
+    /// storage. Returns the decoded corners.
+    pub fn set_payload_without_source(&mut self, data: &[u8]) -> (Vector3, Vector3) {
+        let (storage, envelope, upper_left, lower_right) = Self::decode_payload(data);
+        self.storage = storage;
+        self.envelope = envelope;
+        self.take_header_item_type();
+        self.source_storage = OleSourceStorage::default();
         (upper_left, lower_right)
     }
 
@@ -242,6 +252,13 @@ impl Ole2Frame {
     /// The item type field of the frame header (offset 114, a u32: 1 for an
     /// embedded and 0 for a static object). Other values are not known and
     /// give `None`.
+    /// Sets the item type the frame header names, when it names one.
+    pub(crate) fn take_header_item_type(&mut self) {
+        if let Some(kind) = self.header_item_type() {
+            self.ole_object_type = kind;
+        }
+    }
+
     fn header_item_type(&self) -> Option<OleObjectType> {
         let OleFrameEnvelope::Geometry {
             extension_records, ..
