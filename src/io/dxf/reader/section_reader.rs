@@ -1532,6 +1532,8 @@ pub struct SectionReader<'a> {
     /// Proxy objects left out because their class is skipped, by class DXF
     /// name.
     skipped_proxy_objects: std::collections::BTreeMap<String, usize>,
+    /// OLE frames are read without their compound file as stored.
+    skip_ole_source_storage: bool,
 }
 
 /// A record-level error recovered by a section reader.
@@ -1554,6 +1556,7 @@ impl<'a> SectionReader<'a> {
             skip_object_classes: Vec::new(),
             skipped_object_classes: std::collections::BTreeMap::new(),
             skipped_proxy_objects: std::collections::BTreeMap::new(),
+            skip_ole_source_storage: false,
         }
     }
 
@@ -1568,6 +1571,13 @@ impl<'a> SectionReader<'a> {
     /// name. See [`crate::io::dxf::DxfReaderConfiguration::skip_object_classes`].
     pub fn with_skipped_object_classes(mut self, names: &[String]) -> Self {
         self.skip_object_classes = names.to_vec();
+        self
+    }
+
+    /// Read OLE frames without their compound file as stored. See
+    /// [`crate::io::dxf::DxfReaderConfiguration::skip_ole_source_storage`].
+    pub fn with_skip_ole_source_storage(mut self, skip: bool) -> Self {
+        self.skip_ole_source_storage = skip;
         self
     }
 
@@ -12779,7 +12789,11 @@ impl<'a> SectionReader<'a> {
         }
 
         // DXF corners come from groups 10/11, not the payload.
-        ole.set_payload(&data);
+        if self.skip_ole_source_storage {
+            ole.set_payload_without_source(&data);
+        } else {
+            ole.set_payload(&data);
+        }
 
         Ok(Some(ole))
     }

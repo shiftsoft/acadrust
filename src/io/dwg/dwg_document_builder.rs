@@ -820,6 +820,8 @@ pub struct DwgDocumentBuilder {
     failsafe: bool,
     /// See [`crate::DwgReadOptions::skip_roundtrip_data`].
     skip_roundtrip_data: bool,
+    /// See [`crate::DwgReadOptions::skip_ole_source_storage`].
+    skip_ole_source_storage: bool,
     /// DXF names of object classes whose records are not decoded.
     skip_object_classes: Vec<String>,
     /// DXF names of object classes whose records are not decoded unless a
@@ -860,6 +862,7 @@ impl DwgDocumentBuilder {
             obj_reader,
             failsafe: false,
             skip_roundtrip_data: false,
+            skip_ole_source_storage: false,
             skip_object_classes: Vec::new(),
             skip_unreached_object_classes: Vec::new(),
             notifications: NotificationCollection::new(),
@@ -879,6 +882,12 @@ impl DwgDocumentBuilder {
     /// (see [`crate::DwgReadOptions::skip_roundtrip_data`]).
     pub fn set_skip_roundtrip_data(&mut self, skip: bool) {
         self.skip_roundtrip_data = skip;
+    }
+
+    /// Read OLE frames without the copy of their compound file as stored
+    /// (see [`crate::DwgReadOptions::skip_ole_source_storage`]).
+    pub fn set_skip_ole_source_storage(&mut self, skip: bool) {
+        self.skip_ole_source_storage = skip;
     }
 
     /// Leave out the records of these non-graphical object classes, by DXF
@@ -5932,7 +5941,18 @@ impl DwgDocumentBuilder {
                     let mut e = Ole2Frame::new();
                     e.common = entity_common;
                     e.ole_object_type = OleObjectType::from_i16(data.object_type);
-                    (e.upper_left_corner, e.lower_right_corner) = e.set_payload(&data.data);
+                    if self.skip_ole_source_storage {
+                        // The record's payload is decoded already; the
+                        // stored bytes are let go before the storage is
+                        // encoded again below.
+                        drop(data.data);
+                        e.upper_left_corner = data.upper_left;
+                        e.lower_right_corner = data.lower_right;
+                        e.storage = data.storage;
+                        e.envelope = data.envelope;
+                    } else {
+                        (e.upper_left_corner, e.lower_right_corner) = e.set_payload(&data.data);
+                    }
                     e.dwg_mode = data.mode;
                     e.is_paper_space = data.mode == 1;
                     e.lock_aspect = data.lock_aspect;

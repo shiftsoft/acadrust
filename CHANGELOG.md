@@ -178,6 +178,14 @@
   `ReadStats::skipped_proxy_objects` count the skipped records by class, and
   `DwgReader::read_visiting_with_stats` returns those statistics for a
   visiting read. Empty by default, which reads everything as before.
+- **OLE frames without their stored bytes** -
+  `DwgReadOptions::skip_ole_source_storage` and
+  `DxfReaderConfiguration::skip_ole_source_storage` read an OLE2FRAME
+  without the copy of its compound file as stored, which a save writes back
+  byte for byte, and without the re-encode that fingerprints it. The frame's
+  storage, corners and picture are the same; a save re-encodes the storage.
+  Off by default, which keeps the copy. A drawing with 16 MB of embedded
+  objects reads at a 101 MB peak with it on, 137 MB with it off.
 - **Custom drawing property fields** - `%<\AcVar CustomDP.<Name>>%`, the code
   AutoCAD writes for a custom drawing property, resolves to the property's
   stored text verbatim (name matched case-insensitively). It used to fall

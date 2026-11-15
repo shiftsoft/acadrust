@@ -150,6 +150,17 @@ impl Ole2Frame {
         (upper_left, lower_right)
     }
 
+    /// Set the decoded payload of `data` as [`Self::set_payload`] does,
+    /// without remembering its compound-file bytes: a writer re-encodes the
+    /// storage. Returns the decoded corners.
+    pub fn set_payload_without_source(&mut self, data: &[u8]) -> (Vector3, Vector3) {
+        let (storage, envelope, upper_left, lower_right) = Self::decode_payload(data);
+        self.storage = storage;
+        self.envelope = envelope;
+        self.source_storage = OleSourceStorage::default();
+        (upper_left, lower_right)
+    }
+
     pub(crate) fn decode_payload(
         data: &[u8],
     ) -> (

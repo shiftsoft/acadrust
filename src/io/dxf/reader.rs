@@ -53,6 +53,13 @@ pub struct DxfReaderConfiguration {
     /// Default: empty.
     #[cfg_attr(feature = "serde", serde(default))]
     pub skip_object_classes: Vec<String>,
+
+    /// When `true`, an OLE2FRAME is read without the copy of its compound
+    /// file as stored, as [`crate::DwgReadOptions::skip_ole_source_storage`].
+    ///
+    /// Default: `false` (the copy is kept).
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub skip_ole_source_storage: bool,
 }
 
 impl Default for DxfReaderConfiguration {
@@ -61,6 +68,7 @@ impl Default for DxfReaderConfiguration {
             failsafe: false,
             default_encoding: None,
             skip_object_classes: Vec::new(),
+            skip_ole_source_storage: false,
         }
     }
 }
@@ -523,8 +531,9 @@ impl DxfReader {
         skipped_records: &mut usize,
         diagnostics: &mut Vec<ReadDiagnostic>,
     ) -> Result<()> {
-        let mut section_reader =
-            SectionReader::new(&mut self.reader).with_failsafe(self.config.failsafe);
+        let mut section_reader = SectionReader::new(&mut self.reader)
+            .with_failsafe(self.config.failsafe)
+            .with_skip_ole_source_storage(self.config.skip_ole_source_storage);
         let result = section_reader.read_blocks(document);
         *decoded_records = decoded_records.saturating_add(section_reader.decoded_records());
         Self::collect_section_recovery(
@@ -545,8 +554,9 @@ impl DxfReader {
         skipped_records: &mut usize,
         diagnostics: &mut Vec<ReadDiagnostic>,
     ) -> Result<()> {
-        let mut section_reader =
-            SectionReader::new(&mut self.reader).with_failsafe(self.config.failsafe);
+        let mut section_reader = SectionReader::new(&mut self.reader)
+            .with_failsafe(self.config.failsafe)
+            .with_skip_ole_source_storage(self.config.skip_ole_source_storage);
         let result = section_reader.read_entities(document);
         *decoded_records = decoded_records.saturating_add(section_reader.decoded_records());
         Self::collect_section_recovery(
