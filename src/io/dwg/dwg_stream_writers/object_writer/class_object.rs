@@ -1174,9 +1174,10 @@ mod object_data_tests {
         };
         let write = |version| {
             let mut document = CadDocument::with_version(version);
-            document
-                .objects
-                .insert(object.handle, ObjectType::ClassObject(object.clone()));
+            document.objects.insert(
+                object.handle,
+                ObjectType::ClassObject(Box::new(object.clone())),
+            );
             let mut writer = DwgObjectWriter::new(&document).unwrap();
             writer.writer.reset();
             writer.write_class_object_data(&object.data);

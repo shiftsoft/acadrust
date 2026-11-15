@@ -104,6 +104,7 @@ fn attribute(v: &AttributeEntity, u: &mut HandleUsage, inline: bool) -> Result<(
         width_factor: _,
         oblique_angle: _,
         text_style: _,
+        style_handle: _,
         text_generation_flags: _,
         horizontal_alignment: _,
         vertical_alignment: _,
@@ -126,6 +127,7 @@ fn attribute(v: &AttributeEntity, u: &mut HandleUsage, inline: bool) -> Result<(
         return Err(u.unsupported("attribute.multiline"));
     }
     u.protect(v.attdef_handle);
+    u.optional(v.style_handle);
     u.text(&v.value, "attribute.value")
 }
 fn boundary(p: &BoundaryPath, u: &mut HandleUsage) {
@@ -409,12 +411,14 @@ pub(super) fn visit(e: &EntityType, u: &mut HandleUsage) -> Result<()> {
                 width_factor: _,
                 oblique_angle: _,
                 style: _,
+                style_handle: _,
                 horizontal_alignment: _,
                 vertical_alignment: _,
                 normal: _,
                 thickness: _,
                 generation_flags: _,
             } = v;
+            u.optional(v.style_handle);
             u.text(&v.value, "Text.value")?;
         }
         EntityType::MText(v) => {
@@ -428,6 +432,7 @@ pub(super) fn visit(e: &EntityType, u: &mut HandleUsage) -> Result<()> {
                 rotation: _,
                 dwg_x_direction: _,
                 style: _,
+                style_handle: _,
                 attachment_point: _,
                 drawing_direction: _,
                 line_spacing_factor: _,
@@ -442,6 +447,7 @@ pub(super) fn visit(e: &EntityType, u: &mut HandleUsage) -> Result<()> {
                 extents_width: _,
                 extents_height: _,
             } = v.as_ref();
+            u.optional(v.style_handle);
             u.text(&v.value, "MText.value")?;
         }
         EntityType::Dimension(v) => {
@@ -586,6 +592,7 @@ pub(super) fn visit(e: &EntityType, u: &mut HandleUsage) -> Result<()> {
                 width_factor: _,
                 oblique_angle: _,
                 text_style: _,
+                style_handle: _,
                 text_generation_flags: _,
                 horizontal_alignment: _,
                 vertical_alignment: _,
@@ -602,6 +609,7 @@ pub(super) fn visit(e: &EntityType, u: &mut HandleUsage) -> Result<()> {
             {
                 return Err(u.unsupported("attdef.multiline"));
             }
+            u.optional(v.style_handle);
             u.text(&v.default_value, "attdef.default_value")?;
         }
         EntityType::AttributeEntity(v) => {

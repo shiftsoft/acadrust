@@ -69,12 +69,12 @@ fn document(version: DxfVersion, class_version: i32) -> (CadDocument, Handle) {
     let owner = document.header.named_objects_dict_handle;
     document.objects.insert(
         handle,
-        ObjectType::ClassObject(ClassObject {
+        ObjectType::ClassObject(Box::new(ClassObject {
             handle,
             owner,
             data: ClassObjectData::RapidRtRenderSettings(settings(class_version)),
             ..Default::default()
-        }),
+        })),
     );
     (document, handle)
 }
@@ -137,10 +137,10 @@ fn read_dxf(lines: &[String]) -> RapidRtRenderSettings {
         .objects
         .values()
         .find_map(|object| match object {
-            ObjectType::ClassObject(ClassObject {
-                data: ClassObjectData::RapidRtRenderSettings(value),
-                ..
-            }) => Some(value.clone()),
+            ObjectType::ClassObject(object) => match &object.data {
+                ClassObjectData::RapidRtRenderSettings(value) => Some(value.clone()),
+                _ => None,
+            },
             _ => None,
         })
         .expect("the RapidRT render settings are read")

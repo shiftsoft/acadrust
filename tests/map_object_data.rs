@@ -3,8 +3,7 @@
 
 use acadrust::entities::{EntityType, Line};
 use acadrust::objects::{
-    ClassObject, ClassObjectData, ObjectDataField, ObjectDataTable, ObjectDataType,
-    ObjectDataValue, ObjectType,
+    ClassObjectData, ObjectDataField, ObjectDataTable, ObjectDataType, ObjectDataValue, ObjectType,
 };
 use acadrust::types::DxfVersion;
 use acadrust::{CadDocument, DwgReader, DwgWriter, DxfReader, DxfWriter, Handle};
