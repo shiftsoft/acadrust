@@ -186,6 +186,13 @@
   storage, corners and picture are the same; a save re-encodes the storage.
   Off by default, which keeps the copy. A drawing with 16 MB of embedded
   objects reads at a 101 MB peak with it on, 137 MB with it off.
+- **OLE frame picture from the root storage** - `Ole2Frame::presentation`
+  and `ole_user_type` look for the frame's object and cached picture among
+  the root storage's own streams first, and in other storages only when the
+  root has none. An embedded workbook keeps the pictures of its own objects
+  in sub-storages, each with an `Ole10Native`, and the first of those in
+  the directory was taken for the frame's picture; the frame now shows its
+  cached picture (`\x02OlePres000`), whose shape is the frame's.
 - **Custom drawing property fields** - `%<\AcVar CustomDP.<Name>>%`, the code
   AutoCAD writes for a custom drawing property, resolves to the property's
   stored text verbatim (name matched case-insensitively). It used to fall
