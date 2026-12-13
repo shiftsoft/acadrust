@@ -558,6 +558,9 @@ struct Pass2Output {
     /// Proxy objects left out because their class is skipped, by class DXF
     /// name.
     skipped_proxy_objects: std::collections::BTreeMap<String, usize>,
+    /// How many records were left out as skipped proxies: such a record is
+    /// counted there, not among the consumed records.
+    skipped_proxy_records: usize,
 }
 
 impl Pass2Output {
@@ -591,6 +594,7 @@ impl Pass2Output {
             section_view_style: None,
             warnings: Vec::new(),
             skipped_proxy_objects: std::collections::BTreeMap::new(),
+            skipped_proxy_records: 0,
         }
     }
 
@@ -1320,14 +1324,13 @@ impl DwgDocumentBuilder {
         type CatalogFailures = Vec<(u64, Option<u64>, CatalogFailure)>;
         // Each chunk of handles gives its records and its failures apart, so
         // the catalog is assembled from 24-byte records and no result per
-        // handle is held beside it. A chunk names only the first record of an
-        // unused type it meets: one diagnostic reports them all.
+        // handle is held beside it. Every record of an unused type is named,
+        // so each is counted (`ignored_records`); one diagnostic reports them.
         const CATALOG_CHUNK: usize = 1 << 14;
         let catalog_chunks: Vec<(CatalogRecords, CatalogFailures)> =
             map_chunks(&handles, CATALOG_CHUNK, |handles| {
                 let mut records = Vec::with_capacity(handles.len());
                 let mut failures = Vec::new();
-                let mut unused_named = false;
                 for &handle in handles {
                     let Some(offset) = self.obj_reader.offset_for(handle) else {
                         failures.push((handle, None, CatalogFailure::MissingOffset));
@@ -1343,8 +1346,7 @@ impl DwgDocumentBuilder {
                             let type_code = Self::resolve_type_code(raw, &class_map);
                             if !is_unused_type(type_code) {
                                 records.push((handle, source_offset, raw, type_code));
-                            } else if !unused_named {
-                                unused_named = true;
+                            } else {
                                 failures.push((
                                     handle,
                                     None,
@@ -2730,6 +2732,7 @@ impl DwgDocumentBuilder {
                     let entity_start = chunk.output.entities.len();
                     let object_start = chunk.output.objects.len();
                     let polyline_start = chunk.pending.polylines.len();
+                    let skipped_proxy_start = chunk.output.skipped_proxy_records;
                     let section_style = chunk.output.section_view_style.clone();
                     let section_reps = chunk.output.section_view_reps.len();
                     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -2870,6 +2873,7 @@ impl DwgDocumentBuilder {
                     } else if chunk.output.entities.len() == entity_start
                         && chunk.output.objects.len() == object_start
                         && chunk.pending.polylines.len() == polyline_start
+                        && chunk.output.skipped_proxy_records == skipped_proxy_start
                     {
                         chunk.consumed += 1;
                     }
@@ -7141,6 +7145,7 @@ impl DwgDocumentBuilder {
                             .skipped_proxy_objects
                             .entry(name.to_owned())
                             .or_default() += 1;
+                        document.skipped_proxy_records += 1;
                         return;
                     }
                     let object_data_bits = reader.main_remaining_bits() as u32;

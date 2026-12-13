@@ -705,6 +705,19 @@ fn proxies_of_skipped_classes_are_left_out_too() {
         assert_eq!(read.stats.skipped_source_records, 0, "{context}");
         assert!(read.stats.diagnostics.is_empty(), "{context}");
         assert_eq!(read.document.notifications.error_count(), 0, "{context}");
+        // Every record the file declares lands in exactly one count.
+        let left_out: usize = read.stats.skipped_object_classes.values().sum::<usize>()
+            + read.stats.skipped_proxy_objects.values().sum::<usize>();
+        assert_eq!(
+            read.stats.decoded_source_records
+                + read.stats.skipped_source_records
+                + read.stats.consumed_source_records
+                + read.stats.ignored_source_records
+                + left_out,
+            read.stats.source_records,
+            "{context}"
+        );
+        assert_eq!(read.stats.source_records, full.stats.source_records, "{context}");
         assert_eq!(
             read.stats.decoded_source_records + 2,
             full.stats.decoded_source_records,

@@ -131,8 +131,10 @@ pub struct ReadStats {
     /// Records left out because their class was asked to be skipped
     /// (`DwgReadOptions::skip_object_classes`,
     /// `DxfReaderConfiguration::skip_object_classes`), by class DXF name.
-    /// They count in `source_records` but in neither `decoded_source_records`
-    /// nor `skipped_source_records`.
+    /// They count in `source_records` and in none of
+    /// `decoded_source_records`, `skipped_source_records`,
+    /// `consumed_source_records` and `ignored_source_records`: with this map
+    /// and `skipped_proxy_objects` those counts add up to `source_records`.
     #[cfg_attr(feature = "serde", serde(default))]
     pub skipped_object_classes: std::collections::BTreeMap<String, usize>,
     /// Proxy objects (`ACAD_PROXY_OBJECT`) left out because the class they
