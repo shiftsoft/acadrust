@@ -12047,7 +12047,6 @@ impl<'a> SectionReader<'a> {
         Ok(())
     }
 
-    /// Skip all pairs for the current entity until the next entity (code 0) or section end
     /// Skips a record, returning its handle (group 5) when it has one.
     fn skip_record(&mut self) -> Result<Option<Handle>> {
         let mut handle = None;
@@ -12065,6 +12064,7 @@ impl<'a> SectionReader<'a> {
         Ok(handle)
     }
 
+    /// Skip all pairs for the current entity until the next entity (code 0) or section end
     fn skip_entity(&mut self) -> Result<()> {
         while let Some(pair) = self.reader.read_pair()? {
             if pair.code == 0 {

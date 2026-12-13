@@ -249,9 +249,6 @@ impl Ole2Frame {
         )
     }
 
-    /// The item type field of the frame header (offset 114, a u32: 1 for an
-    /// embedded and 0 for a static object). Other values are not known and
-    /// give `None`.
     /// Sets the item type the frame header names, when it names one.
     pub(crate) fn take_header_item_type(&mut self) {
         if let Some(kind) = self.header_item_type() {
@@ -259,6 +256,9 @@ impl Ole2Frame {
         }
     }
 
+    /// The item type field of the frame header (offset 114, a u32: 1 for an
+    /// embedded and 0 for a static object). Other values are not known and
+    /// give `None`.
     fn header_item_type(&self) -> Option<OleObjectType> {
         let OleFrameEnvelope::Geometry {
             extension_records, ..
