@@ -2021,10 +2021,11 @@ impl DwgDocumentBuilder {
         {
             document.layers.remove("0");
         }
-        // The text style records read so far, by handle: a record of a name
-        // the file already gave is kept beside it, while the document's own
-        // default of that name is replaced.
-        let mut file_styles: HashSet<u64> = HashSet::new();
+        // The names of the text style records read so far (upper case, as
+        // names compare): a record of a name the file already gave is kept
+        // beside it, while the document's own default of that name is
+        // replaced.
+        let mut file_style_names: HashSet<String> = HashSet::new();
         for entry in &parsed_entries {
             match entry {
                 ParsedEntry::Layer(h, data) => {
@@ -2178,11 +2179,7 @@ impl DwgDocumentBuilder {
                     // (`Text::style_handle`), which may use another font. Only the
                     // document's own default of a name (e.g. "Standard") gives way to
                     // the file's record.
-                    let from_file = document
-                        .text_styles
-                        .get(&data.name)
-                        .is_some_and(|s| file_styles.contains(&s.handle.value()));
-                    file_styles.insert(*h);
+                    let from_file = !file_style_names.insert(data.name.to_uppercase());
                     if data.name.is_empty() || data.is_shape_file || from_file {
                         document.text_styles.add_allow_duplicate(style);
                     } else {
